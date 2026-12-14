@@ -1,0 +1,23 @@
+package dev.icecola97.cpsablefix.mixin;
+
+import dev.icecola97.cpsablefix.SableBridge;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.portal.DimensionTransition;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+
+/**
+ * ServerPlayer overrides Entity.changeDimension entirely, so the Entity mixin never sees
+ * player portal transitions. Rewriting the transition argument here is what fixes the
+ * reported cross-dimension crash.
+ */
+@Mixin(ServerPlayer.class)
+public abstract class ServerPlayerChangeDimensionMixin {
+    @ModifyVariable(method = "changeDimension", at = @At("HEAD"), argsOnly = true)
+    private DimensionTransition cpsablefix$redirectSableDestination(DimensionTransition transition) {
+        Entity self = (Entity) (Object) this;
+        return SableBridge.adjustTransition(self, transition);
+    }
+}

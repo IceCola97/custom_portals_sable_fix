@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "dev.icecola97.cpsablefix.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["EntityChangeDimensionMixin", "ServerPlayerChangeDimensionMixin"],
+  "injectors": { "defaultRequire": 0 }
+}
