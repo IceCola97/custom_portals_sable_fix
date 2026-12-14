@@ -2,7 +2,6 @@ package dev.icecola97.cpsablefix;
 
 import java.lang.reflect.Method;
 
-import net.minecraft.core.Position;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
@@ -27,16 +26,16 @@ import net.neoforged.fml.ModList;
  * sub-level, never sends {@code ClientboundStartTrackingSubLevelPacket}, and the client rejects
  * the plot chunks with "Cannot add chunk ... in nonexistent sub-level plot".
  *
- * <p>The fix converts the transition position from plot space to world space with the same
- * pose transform Sable itself uses ({@code logicalPose().transformPosition}), then lets Sable's
- * ordinary tracking / movement machinery do the rest. No freeze packet is injected.
+ * <p>The fix delegates the plot -> world projection to Sable's own public API
+ * {@code projectOutOfSubLevel(Level, Vec3)} rather than reimplementing the pose transform.
+ * That method already handles pose providers internally and returns the input unchanged when
+ * the position is outside any plot, so the bridge stays minimal and automatically follows
+ * future Sable changes to the coordinate model. No freeze packet is injected.
  */
 public final class SableBridge {
     private static boolean initialized;
     private static Object helper;
-    private static Class<?> subLevelClass;
-    private static Method getContaining;
-    private static Method logicalPose;
+    private static Method projectOutOfSubLevel;
 
     private SableBridge() {}
 
@@ -55,25 +54,25 @@ public final class SableBridge {
         try {
             Class<?> sable = Class.forName("dev.ryanhcode.sable.Sable");
             helper = sable.getField("HELPER").get(null);
-            subLevelClass = Class.forName("dev.ryanhcode.sable.sublevel.SubLevel");
 
-            // ActiveSableCompanion#getContaining(Level, Position) returns the SubLevel whose
-            // plot contains the raw plot-space block position.
+            // ActiveSableCompanion#projectOutOfSubLevel(Level, Vec3) is Sable's own
+            // plot -> world projection. It returns the exact input instance when the
+            // position is not inside a plot, and internally picks the correct pose
+            // (including any LevelPoseProviderExtension), so the fix automatically
+            // follows future Sable changes instead of hand-rolling the transform.
             for (Method method : helper.getClass().getMethods()) {
-                if (!method.getName().equals("getContaining")
-                        || !method.getReturnType().equals(subLevelClass)) continue;
                 Class<?>[] params = method.getParameterTypes();
-                if (params.length == 2
+                if (method.getName().equals("projectOutOfSubLevel")
+                        && method.getReturnType() == Vec3.class
+                        && params.length == 2
                         && params[0].isAssignableFrom(Level.class)
-                        && params[1].isAssignableFrom(Position.class)) {
-                    getContaining = method;
+                        && params[1] == Vec3.class) {
+                    projectOutOfSubLevel = method;
                     break;
                 }
             }
 
-            logicalPose = findMethod(subLevelClass, "logicalPose", 0, p -> true);
-
-            if (getContaining == null || logicalPose == null) {
+            if (projectOutOfSubLevel == null) {
                 helper = null;
                 CompatMod.LOGGER.warn("Sable API reflection incomplete; compatibility fix disabled");
             } else {
@@ -95,75 +94,35 @@ public final class SableBridge {
 
         ServerLevel destination = transition.newLevel();
         Vec3 plotPos = transition.pos();
-        Object subLevel = containingSubLevel(destination, plotPos);
-        if (subLevel == null) return transition;
 
         try {
-            Object pose = logicalPose.invoke(subLevel);
-            Method transform = findMethod(pose.getClass(), "transformPosition", 1,
-                    p -> p[0].isAssignableFrom(Vec3.class));
-            if (transform == null) {
-                CompatMod.LOGGER.warn("Sable pose has no transformPosition(Vec3); transition left unchanged");
+            // Sable returns the same instance when the position is not in a plot and a
+            // freshly projected Vec3 when it is, so a reference check is a reliable
+            // "did a projection happen?" test. The equals() guard also skips the
+            // degenerate identity-pose case where rewriting would be pointless.
+            Object projected = projectOutOfSubLevel.invoke(helper, destination, plotPos);
+            if (!(projected instanceof Vec3 worldPos)
+                    || worldPos == plotPos
+                    || worldPos.equals(plotPos)) {
                 return transition;
             }
 
-            Object result = transform.invoke(pose, plotPos);
-            Vec3 worldPos = null;
-            if (result instanceof Vec3 vec) {
-                worldPos = vec;
-            } else if (result instanceof Position pos) {
-                worldPos = new Vec3(pos.x(), pos.y(), pos.z());
-            }
+            DimensionTransition adjusted = new DimensionTransition(
+                    destination,
+                    worldPos,
+                    transition.speed(),
+                    transition.yRot(),
+                    transition.xRot(),
+                    transition.missingRespawnBlock(),
+                    transition.postDimensionTransition());
 
-            if (worldPos == null || !worldPos.equals(plotPos)) {
-                DimensionTransition adjusted = new DimensionTransition(
-                        destination,
-                        worldPos != null ? worldPos : plotPos,
-                        transition.speed(),
-                        transition.yRot(),
-                        transition.xRot(),
-                        transition.missingRespawnBlock(),
-                        transition.postDimensionTransition());
-
-                CompatMod.LOGGER.info(
-                        "Sable plot destination {} in {} -> world {} (sub-level {})",
-                        plotPos, destination.dimension().location(),
-                        worldPos != null ? worldPos : plotPos, subLevelId(subLevel));
-                return adjusted;
-            }
+            CompatMod.LOGGER.info(
+                    "Sable plot destination {} in {} -> world {}",
+                    plotPos, destination.dimension().location(), worldPos);
+            return adjusted;
         } catch (Throwable t) {
-            CompatMod.LOGGER.warn("Failed to convert Sable plot destination; transition left unchanged", t);
+            CompatMod.LOGGER.warn("Failed to project Sable plot destination; transition left unchanged", t);
         }
         return transition;
-    }
-
-    /** @return the SubLevel whose plot contains this raw plot-space position, or null. */
-    private static Object containingSubLevel(ServerLevel level, Vec3 plotPos) {
-        if (!available()) return null;
-        try {
-            return getContaining.invoke(helper, level, plotPos);
-        } catch (Throwable t) {
-            CompatMod.LOGGER.warn("Sable getContaining failed", t);
-            return null;
-        }
-    }
-
-    private static String subLevelId(Object subLevel) {
-        try {
-            Method id = findMethod(subLevel.getClass(), "getUniqueId", 0, p -> true);
-            return id != null ? String.valueOf(id.invoke(subLevel)) : "unknown";
-        } catch (Throwable ignored) {
-            return "unknown";
-        }
-    }
-
-    private static Method findMethod(Class<?> type, String name, int paramCount,
-                                     java.util.function.Predicate<Class<?>[]> matcher) {
-        for (Method method : type.getMethods()) {
-            if (!method.getName().equals(name)) continue;
-            Class<?>[] params = method.getParameterTypes();
-            if (params.length == paramCount && matcher.test(params)) return method;
-        }
-        return null;
     }
 }
