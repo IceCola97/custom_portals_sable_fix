@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 icecola97
+
 package dev.icecola97.cpsablefix.mixin;
 
 import dev.icecola97.cpsablefix.CompatMod;
