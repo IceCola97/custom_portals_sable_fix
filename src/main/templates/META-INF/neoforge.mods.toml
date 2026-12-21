@@ -28,16 +28,19 @@ ordering="NONE"
 side="BOTH"
 
 # Optional compatibility: the fix is a no-op unless both mods are present.
+# Reflection bridge verified against Sable 1.0.3 - 2.0.7 (all key signatures identical).
 [[dependencies.custom_portals_sable_fix]]
 modId="sable"
 type="optional"
-versionRange="[2.0.6,)"
+versionRange="[1.0.3,)"
 ordering="AFTER"
 side="BOTH"
 
+# Core fix hooks Minecraft's changeDimension and needs no CustomPortals class.
+# Diagnostic mixin verified against CustomPortals Foxified 0.1.0b - 0.3.0.
 [[dependencies.custom_portals_sable_fix]]
 modId="custom_portals_foxified"
 type="optional"
-versionRange="[0.3.0,)"
+versionRange="[0.1.0b,)"
 ordering="AFTER"
 side="BOTH"
