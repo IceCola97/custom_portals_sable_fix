@@ -1,5 +1,6 @@
 package dev.icecola97.cpsablefix.mixin;
 
+import dev.icecola97.cpsablefix.CompatMod;
 import dev.icecola97.cpsablefix.SableBridge;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.portal.DimensionTransition;
@@ -16,6 +17,13 @@ public abstract class EntityChangeDimensionMixin {
     @ModifyVariable(method = "changeDimension", at = @At("HEAD"), argsOnly = true)
     private DimensionTransition cpsablefix$redirectSableDestination(DimensionTransition transition) {
         Entity self = (Entity) (Object) this;
-        return SableBridge.adjustTransition(self, transition);
+        if (transition != null) {
+            CompatMod.LOGGER.info(
+                    "[Entity.changeDimension] intercepted {} -> target={} pos={}",
+                    self.getClass().getName(),
+                    transition.newLevel() == null ? "null" : transition.newLevel().dimension().location(),
+                    transition.pos());
+        }
+        return SableBridge.adjustTransition(self, transition, "Entity.changeDimension");
     }
 }

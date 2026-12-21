@@ -3,6 +3,12 @@
   "minVersion": "0.8",
   "package": "dev.icecola97.cpsablefix.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["EntityChangeDimensionMixin", "ServerPlayerChangeDimensionMixin"],
+  "mixins": [
+    "EntityChangeDimensionMixin",
+    "ServerPlayerChangeDimensionMixin",
+    "CustomPortalDestinationMixin",
+    "PlotBlockUpdateGuardMixin",
+    "ServerPlayerRescueMixin"
+  ],
   "injectors": { "defaultRequire": 0 }
 }

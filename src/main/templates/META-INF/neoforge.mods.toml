@@ -4,7 +4,7 @@ license="MIT"
 
 [[mods]]
 modId="custom_portals_sable_fix"
-version="0.1.0"
+version="0.1.5"
 displayName="Custom Portals / Sable Compatibility Fix"
 description='''
 Fixes teleport destinations when Custom Portals portals are placed on Sable sub-levels.
